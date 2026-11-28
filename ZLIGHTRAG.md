@@ -43,6 +43,7 @@ starting with [README.md](./README.md), applies as written.
 | [One unusable multimodal analysis degrades its item](#one-unusable-multimodal-analysis-degrades-its-item) | none | always active |
 | [Changed text of a processed document](#changed-text-of-a-processed-document) | `SCAN_DIVERT_CHANGED_PROCESSED` | `false` |
 | [Upload to Zotero](#upload-to-zotero) | `ZOTERO_UPLOAD` (settings: `ZOTERO_*`, see `env.example`) | `false` |
+| [Paper files and ingest-next](#paper-files-and-ingest-next) | `ZOTERO_STORAGE` (or `ZOTERO_SQLITE`); `ZOTERO_HOLD_DIR` and `ZOTERO_RELEASE_FIRST_FILE` for ingest-next | unset (off) |
 | WebUI query defaults for new browser profiles: `top_k` 10, `chunk_top_k` 12, entity/relation tokens 1500, total tokens 7000 (`lightrag_webui/src/stores/querySettings.ts`) | none | always active |
 
 ### Reference lists compiled from Zotero metadata
@@ -1082,6 +1083,51 @@ Settings are documented in `env.example`; the Zotero library id, a write-enabled
 API key and a WebDAV store (`WEBDAV_ENABLED` must be 1 in a settings file) are
 required. Files are read on every upload, so a rotated key needs no restart.
 Tests: `tests/test_zotero_add.py`, `tests/api/routes/test_zotero_upload_route.py`.
+
+### Paper files and ingest-next
+
+The WebUI turns every DOI, and the author-year-journal line of a citation-graph
+card, into a link that opens the library's own PDF and falls back to the DOI page
+when the library has none. Three routes behind the usual auth serve it
+(`lightrag/zotero_files.py`); each names a paper by `paper` (a DOI, with or without
+`doi:` or a doi.org prefix, case-insensitive; an attachment key, optionally `zot:`;
+or a parent item key) and by repeated `key` parameters, both resolved to attachment
+keys through `zotero_metadata.json`.
+
+| Route | Answer |
+|---|---|
+| `GET /graph/papers/file?paper=&key=` | the PDF, `Content-Disposition: inline`, header `X-Paper-Key` naming the key served (a copy in the knowledge base is preferred); 404 `no_pdf`; 400 with neither parameter; 501 while no storage is configured |
+| `GET /graph/papers/kb_status?paper=&key=` | `keys`, `doi`, `state`, `held_keys`, `pdf`, `can_queue`, `upload` |
+| `POST /graph/papers/ingest_next` `{"paper": "", "keys": []}` | `{"queued", "already", "state": "queued"}`; 409 with the paper's `state` when no key is held; 501 while the hold directory or the release-first file is unset |
+
+`state`, first match wins: `in_kb` (a processed document), `ingesting` (a document
+pending, parsing, analyzing, processing or preprocessed, or a `<KEY>__*` file in the
+input directory), `queued` (a held key is already in the release-first file), `held`,
+`failed` (the document's status), `pdf_not_held` (the storage has a PDF), `no_pdf`.
+A document status that cannot be read is skipped, not an error.
+
+Settings, all optional and read at call time:
+
+- `ZOTERO_STORAGE`: Zotero's storage directory, holding `<KEY>/<file>.pdf`. Unset, the
+  `storage` directory beside `ZOTERO_SQLITE`; with neither, the file route answers 501.
+  A file whose real path leaves that directory (a symlink out) is never served, and a
+  path is built only from an 8-character key and a directory listing.
+- `ZOTERO_HOLD_DIR`: a directory of converted documents named `<KEY>__*.md` that wait
+  for a process outside LightRAG to release them into the input directory. Unset, no
+  paper is `held`.
+- `ZOTERO_RELEASE_FIRST_FILE`: a text file of keys, one per line (blank and `#` lines
+  ignored), that the releasing process reads at every release and serves ahead of the
+  rest. `ingest_next` appends the held keys of a paper that are not listed yet, under
+  an exclusive lock, and starts a new line first when the file lacks a final newline.
+
+In the citation graph, the "Not in the knowledge base" badge opens a card that says
+which state the paper is in and offers the matching action: "Ingest next" for a held
+paper, "Upload PDF..." (through `POST /documents/upload`, with `ZOTERO_UPLOAD` on) for
+a paper with no PDF, and the DOI link when there is one. Source labels
+(`POST /graph/sources/labels`) read "Short authors Year · Title · DOI", where short
+authors are "A", "A & B" or "A et al." from the creators' family names, and also
+carry the field `short_authors`. Tests: `tests/test_zotero_files.py`,
+`tests/test_source_labels.py`.
 
 ### Tests
 

@@ -1,5 +1,5 @@
 """The WebUI's source display: a corpus file path becomes the Zotero item's
-"Authors · Title · Year · DOI" label (lightrag/zotero_citations.py and
+"Authors Year · Title · DOI" label (lightrag/zotero_citations.py and
 POST /graph/sources/labels). Fixtures are invented.
 """
 
@@ -73,18 +73,20 @@ def client(library):
     return TestClient(app)
 
 
-def test_label_joins_authors_title_year_doi(library):
+def test_label_joins_short_authors_year_title_doi(library):
     got = zc.source_label("rag_corpus/AAAA0001__Mascon_leakage.md")
     assert got["label"] == (
-        "Okafor Chidi, Lindqvist Maja · Mascon leakage over Antarctica · 2019 · 10.1/P"
+        "Okafor Chidi et al. 2019 · Mascon leakage over Antarctica · 10.1/P"
     )
     assert got["doi"] == "10.1/P" and got["year"] == "2019"
+    assert got["short_authors"] == "Okafor Chidi et al."
+    assert got["authors"] == "Okafor Chidi, Lindqvist Maja"
 
 
-def test_label_omits_missing_parts_and_shortens_long_author_lists(library):
+def test_label_omits_missing_parts_and_shortens_the_byline(library):
     assert (
         zc.source_label("BBBB0002__Many_hands.md")["label"]
-        == "A One, B Two, C Three et al. · Many hands · 2004"
+        == "A One et al. 2004 · Many hands"
     )
     assert zc.source_label("CCCC0003__x.md")["label"] == "Untitled-year report"
 
@@ -120,20 +122,31 @@ def test_endpoint_requires_auth_and_caps_list_size(client):
 
 def test_creators_render_family_comma_given_joined_by_semicolons(library):
     got = zc.source_label("DDDD0004__x.md")["label"]
-    assert got == "Efron, Bradley; Tibshirani, Robert · Structured names · 1993"
+    assert got == "Efron & Tibshirani 1993 · Structured names"
+    assert zc.source_label("DDDD0004__x.md")["authors"] == (
+        "Efron, Bradley; Tibshirani, Robert"
+    )
 
 
 def test_four_creators_keep_three_and_et_al(library):
     got = zc.source_label("EEEE0005__x.md")["label"]
-    assert got == "One, A.; Two, B.; Three, C. et al. · Four creators"
+    assert got == "One et al. · Four creators"
 
 
 def test_family_only_and_given_only_creators_and_initial_ending(library):
     assert zc._authors(META["FFFF0006"]) == "WHO; van der Berg, A. B.; Prince"
-    assert zc.source_label("FFFF0006__x.md")["label"] == (
-        "WHO; van der Berg, A. B.; Prince · Family only"
-    )
+    assert zc.source_label("FFFF0006__x.md")["label"] == "WHO et al. · Family only"
     assert zc._authors({"authors": ["Doe J."], "creators": [["", ""]]}) == "Doe J."
+
+
+def test_short_authors_by_number_of_names(library):
+    assert zc.short_authors({"creators": [["Okafor", "C."]]}) == "Okafor"
+    assert zc.short_authors({"authors": ["Okafor Chidi"]}) == "Okafor Chidi"
+    assert zc.short_authors({"creators": [["", "Prince"]]}) == "Prince"
+    assert zc.short_authors({"creators": [["", ""]], "authors": []}) == ""
+    assert zc.source_label("AAAA0001__x.md")["label"].startswith(
+        "Okafor Chidi et al. 2019"
+    )
 
 
 def test_entry_without_creators_keeps_comma_joined_authors(library):

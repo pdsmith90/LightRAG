@@ -5,9 +5,10 @@ This module contains all graph-related routes for the LightRAG API.
 from typing import Optional, Dict, Any, Literal
 import traceback
 from fastapi import APIRouter, Depends, Query, HTTPException, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from lightrag import zotero_citations, zotero_papers, zotero_struct
+from lightrag import zotero_citations, zotero_files, zotero_papers, zotero_struct
 from lightrag.base import DeletionResult
 from lightrag.exceptions import (
     AdminWriteHoldExceededError,
@@ -260,6 +261,11 @@ class PaperPassagesRequest(BaseModel):
         return question.strip()
 
 
+class IngestNextRequest(BaseModel):
+    paper: str = Field("", max_length=300)
+    keys: list[str] = Field(default_factory=list, max_length=zotero_files.MAX_KEYS)
+
+
 def _struct_unavailable(exc: zotero_struct.Unavailable) -> HTTPException:
     """501, as for a storage that lacks a capability: the paper structure is
     off, the document-status storage is not PostgreSQL, or the schema is
@@ -459,9 +465,10 @@ def create_graph_routes(rag, api_key: Optional[str] = None):
         """Bibliographic labels for corpus file paths (fork; the WebUI's source display).
 
         Each result carries ``file_path``, ``authors``, ``title``, ``year``,
-        ``doi`` and ``label`` ("Authors · Title · Year · DOI"); all but
-        ``file_path`` are null for a path with no Zotero entry, so the client
-        keeps showing the filename.
+        ``short_authors`` ("A", "A & B", "A et al."), ``doi`` and ``label``
+        ("Short authors Year · Title · DOI"); all but ``file_path`` are null
+        for a path with no Zotero entry, so the client keeps showing the
+        filename.
         """
         return {
             "labels": [zotero_citations.source_label(p) for p in request.file_paths]
@@ -698,6 +705,89 @@ def create_graph_routes(rag, api_key: Optional[str] = None):
             "listing the works the library cites but does not hold",
             zotero_struct.missing_works(rag, topic or "", limit, min_citers),
         )
+
+    # Fork: a paper's PDF from the library's Zotero storage, and what can be done
+    # about a paper that is not in the knowledge base (lightrag/zotero_files.py).
+    @router.get("/graph/papers/file", dependencies=[Depends(combined_auth)])
+    async def get_paper_file(
+        paper: str = Query(
+            "", max_length=300, description="DOI, attachment key or parent item key"
+        ),
+        key: list[str] = Query(
+            [],
+            max_length=zotero_files.MAX_KEYS,
+            description="Zotero attachment keys; repeat",
+        ),
+    ):
+        """The PDF of a paper from the library's Zotero storage (fork), shown inline.
+
+        The attachment keys are ``key`` and those ``paper`` stands for; a copy
+        in the knowledge base is preferred. Carries ``X-Paper-Key``, the key
+        served. 404 ``no_pdf`` when none has a PDF, 501 while neither
+        ``ZOTERO_STORAGE`` nor ``ZOTERO_SQLITE`` is set, 400 without ``paper``
+        or ``key``.
+        """
+        if zotero_files.storage_dir() is None:
+            raise HTTPException(
+                status_code=501, detail="Paper files are not configured"
+            )
+        if not paper.strip() and not key:
+            raise HTTPException(status_code=400, detail="paper or key is required")
+        keys = zotero_files.resolve_keys(paper, key)
+        found = zotero_files.pick_pdf(keys, await zotero_files.kb_keys(rag))
+        if found is None:
+            raise HTTPException(status_code=404, detail="no_pdf")
+        served, path = found
+        return FileResponse(
+            path,
+            media_type="application/pdf",
+            filename=path.name,
+            content_disposition_type="inline",
+            headers={"X-Paper-Key": served},
+        )
+
+    @router.get("/graph/papers/kb_status", dependencies=[Depends(combined_auth)])
+    async def get_paper_kb_status(
+        paper: str = Query(
+            "", max_length=300, description="DOI, attachment key or parent item key"
+        ),
+        key: list[str] = Query(
+            [],
+            max_length=zotero_files.MAX_KEYS,
+            description="Zotero attachment keys; repeat",
+        ),
+    ):
+        """Where a paper stands relative to the knowledge base (fork).
+
+        Returns ``keys`` (its attachment keys), ``doi``, ``state``,
+        ``held_keys``, ``pdf`` (Zotero holds a PDF), ``can_queue`` and
+        ``upload`` (the upload switch is on). ``state``, first match wins:
+        ``in_kb``, ``ingesting``, ``queued``, ``held`` (a converted document
+        waits for release), ``failed``, ``pdf_not_held``, ``no_pdf``.
+        """
+        return await zotero_files.kb_status(rag, paper, key)
+
+    @router.post("/graph/papers/ingest_next", dependencies=[Depends(combined_auth)])
+    async def ingest_paper_next(request: IngestNextRequest):
+        """Release a held paper ahead of the next wave (fork).
+
+        Queues the paper's held keys in the release-first file. 501 while the
+        hold directory or that file is not configured; 409 with the paper's
+        ``state`` as the detail when no key is held.
+        """
+        if zotero_files.hold_dir() is None or zotero_files.release_first_file() is None:
+            raise HTTPException(status_code=501, detail="Ingest-next is not configured")
+        keys = zotero_files.resolve_keys(request.paper, request.keys)
+        held = zotero_files.held_keys(keys)
+        if not held:
+            status = await zotero_files.kb_status(rag, request.paper, request.keys)
+            raise HTTPException(status_code=409, detail=status["state"])
+        try:
+            queued, already = zotero_files.queue_keys(held)
+        except OSError as e:
+            logger.error(f"Error queueing {held}: {e}")
+            raise internal_server_error(e)
+        return {"queued": queued, "already": already, "state": "queued"}
 
     @router.get("/graphs/paper/map", dependencies=[Depends(combined_auth)])
     async def get_paper_map(

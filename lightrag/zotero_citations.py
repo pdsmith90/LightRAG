@@ -148,6 +148,33 @@ def _authors(entry: dict) -> str:
     return ", ".join(names[:3]) + (" et al." if len(names) > 3 else "")
 
 
+def short_authors(entry: dict) -> str:
+    """A byline for a list or a card: "A", "A & B", or "A et al." (three or more).
+
+    Family names come from the structured ``creators`` (a creator with no family
+    name gives its given name). Without them the first ``authors`` string
+    prints verbatim -- those are "Family Given" with no reliable split -- with
+    " et al." when there are two or more.
+    """
+    families = [
+        str(p[0] or p[1] or "").strip()
+        for p in (entry.get("creators") or [])
+        if isinstance(p, (list, tuple)) and len(p) == 2
+    ]
+    families = [f for f in families if f]
+    if families:
+        if len(families) == 1:
+            return families[0]
+        if len(families) == 2:
+            return f"{families[0]} & {families[1]}"
+        return f"{families[0]} et al."
+    names = [str(a).strip() for a in (entry.get("authors") or []) if a]
+    names = [a for a in names if a]
+    if not names:
+        return ""
+    return names[0] + (" et al." if len(names) > 1 else "")
+
+
 def _join(parts) -> str:
     """Join citation parts with ". ", without doubling a period.
 
@@ -377,13 +404,14 @@ def citation_short(file_path: str, max_chars: int = SHORT_MAX) -> str:
 def source_label(file_path: str) -> dict:
     """Display fields of the Zotero item behind ``file_path`` for the WebUI.
 
-    ``label`` is "Authors · Title · Year · DOI" with missing parts omitted, or
-    None when the path has no metadata entry (non-Zotero documents,
+    ``label`` is "Short authors Year · Title · DOI" with missing parts omitted,
+    or None when the path has no metadata entry (non-Zotero documents,
     ``unknown_source``, manual notes), so the UI keeps showing the filename.
     """
     out = {
         "file_path": file_path,
         "authors": None,
+        "short_authors": None,
         "title": None,
         "year": None,
         "doi": None,
@@ -397,12 +425,15 @@ def source_label(file_path: str) -> dict:
         title = _plain_title(entry)
         year = (entry.get("year") or "").strip()
         doi = (entry.get("doi") or "").strip()
+        byline = short_authors(entry)
+        lead = " ".join(p for p in (byline, year) if p)
         out.update(
             authors=authors or None,
+            short_authors=byline or None,
             title=title or None,
             year=year or None,
             doi=doi or None,
-            label=" · ".join(p for p in (authors, title, year, doi) if p) or None,
+            label=" · ".join(p for p in (lead, title, doi) if p) or None,
         )
     except Exception as e:  # display only; never fail the graph view over a label
         logger.warning(f"zotero_citations: source_label({file_path!r}) failed: {e}")
