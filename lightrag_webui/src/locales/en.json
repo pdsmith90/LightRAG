@@ -350,6 +350,10 @@
       "editProperty": "Edit {{property}}",
       "editLockedByPipeline": "Pipeline is busy; editing disabled",
       "editPropertyDescription": "Edit the property value in the text area below.",
+      "sources": {
+        "moreNotKept": "... and {{count}} more sources not kept",
+        "moreNotKeptUnknown": "... and more sources not kept"
+      },
       "errors": {
         "duplicateName": "Node name already exists",
         "invalidEntityName": "Enter a valid node name",
@@ -500,6 +504,37 @@
     "citedByLibrary": "Cited in the library: {{count}}",
     "notInKb": "Not in the knowledge base",
     "influential": "Influential",
+    "influentialTip": {
+      "explain": "Semantic Scholar marks a citation as influential when its model judges that the citing paper builds on the cited work, for example by citing it several times or in its methods or results, rather than mentioning it in passing (Valenzuela, Ha & Etzioni 2015).",
+      "here": "Here: {{parts}}",
+      "sentences_one": "{{count}} citing sentence in the library",
+      "sentences_other": "{{count}} citing sentences in the library",
+      "intents": "intents: {{list}}"
+    },
+    "paperLink": {
+      "tooltip": "Open the PDF from the library, or the DOI page when the library has none",
+      "opening": "Opening the paper...",
+      "popupBlocked": "The browser blocked the new tab. Allow pop-ups for this site to open papers.",
+      "nothing": "No PDF in the library and no DOI"
+    },
+    "kb": {
+      "state": {
+        "in_kb": "This paper is in the knowledge base now.",
+        "ingesting": "This paper is being ingested.",
+        "queued": "Queued: it is released ahead of the next wave of ingest.",
+        "held": "A converted copy of this paper is waiting to be ingested.",
+        "failed": "Conversion or ingest failed for this paper.",
+        "pdf_not_held": "Zotero has a PDF, but it is not waiting for ingest (a duplicate, excluded, or not converted yet).",
+        "no_pdf": "Zotero has no PDF of this paper."
+      },
+      "openDoi": "Open DOI",
+      "ingestNext": "Ingest next",
+      "upload": "Upload PDF...",
+      "queuedToast": "Queued: released ahead of the next wave",
+      "otherDoi": "The PDF was filed under another DOI ({{doi}}), not this paper's ({{expected}}).",
+      "statusError": "Could not read this paper's status: {{message}}",
+      "actionError": "Failed: {{message}}"
+    },
     "modeLabel": "View",
     "modePaper": "Paper",
     "modeTopics": "Topics",

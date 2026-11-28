@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useGraphStore, RawNodeType, RawEdgeType } from '@/stores/graph'
 import { useBackendState } from '@/stores/state'
 import Text from '@/components/ui/Text'
@@ -7,7 +7,9 @@ import useLightragGraph from '@/hooks/useLightragGraph'
 import { useTranslation } from 'react-i18next'
 import { GitBranchPlus, Scissors, Lock } from 'lucide-react'
 import EditablePropertyRow from './EditablePropertyRow'
-import { useSourceLabels } from '@/hooks/useSourceLabels'
+import { useSourceEntries } from '@/hooks/useSourceLabels'
+import PaperLink from '@/components/PaperLink'
+import { omittedSources, sourceHead, zoteroKeyOfPath } from '@/lib/sourceList'
 import { mapLinkKind } from '@/lib/paperFilter'
 
 // Fork: the paper map's nodes are papers and its edges citations or coupling,
@@ -165,7 +167,115 @@ const refineEdgeProperties = (edge: RawEdgeType): EdgeType => {
   }
 }
 
-const PropertyRow = ({
+// What a source list says for a path left out of it by the server's limit.
+const useOmittedText = () => {
+  const { t } = useTranslation()
+  return (omitted: number | null) =>
+    omitted === null
+      ? t('graphPanel.propertiesView.sources.moreNotKeptUnknown')
+      : t('graphPanel.propertiesView.sources.moreNotKept', { count: omitted })
+}
+
+const translatedPropertyName = (t: (key: string) => string, name: string) => {
+  const translationKey = `graphPanel.propertiesView.node.propertyNames.${name}`
+  const translation = t(translationKey)
+  return translation === translationKey ? name : translation
+}
+
+// file_path: one line of the Zotero labels (the filename where a file has none), the same one
+// per line in the tooltip, and a click opens the list: each source as authors, year and title
+// with its DOI as a link that opens the paper. The filename is only the entry's tooltip.
+const SourceRow = ({ value, onClick }: { value: string; onClick?: () => void }) => {
+  const { t } = useTranslation()
+  const omittedText = useOmittedText()
+  const [open, setOpen] = useState(false)
+  const paths = value.split('<SEP>').filter(Boolean)
+  const getEntry = useSourceEntries(paths)
+  const lines = paths.map((path) => {
+    const omitted = omittedSources(path)
+    return omitted !== undefined ? omittedText(omitted) : (getEntry(path)?.label ?? path)
+  })
+
+  return (
+    <div>
+      <div className="flex items-center gap-2">
+        <span className="text-primary/60 tracking-wide whitespace-nowrap">
+          {translatedPropertyName(t, 'file_path')}
+        </span>
+        :
+        <Text
+          className="hover:bg-primary/20 min-w-0 rounded p-1 overflow-hidden text-ellipsis whitespace-nowrap"
+          tooltipClassName="max-w-[min(24rem,calc(100vw-2rem))] -translate-x-13"
+          text={lines.join('; ')}
+          tooltip={lines.join('\n')}
+          side="left"
+          onClick={() => {
+            setOpen((o) => !o)
+            onClick?.()
+          }}
+        />
+      </div>
+      {open && (
+        <ul className="bg-background/60 mt-1 max-h-64 list-disc overflow-auto rounded py-1 pl-5 pr-2 text-sm">
+          {paths.map((path, index) => {
+            const omitted = omittedSources(path)
+            const entry = getEntry(path)
+            return (
+              <li key={`${index}:${path}`} title={omitted === undefined ? path : undefined}>
+                {omitted !== undefined ? (
+                  <span className="text-muted-foreground">{omittedText(omitted)}</span>
+                ) : entry?.label ? (
+                  <>
+                    {sourceHead(entry)}
+                    {entry.doi && (
+                      <>
+                        {sourceHead(entry) && ' · '}
+                        <PaperLink
+                          doi={entry.doi}
+                          keys={[zoteroKeyOfPath(path)].filter((k): k is string => !!k)}
+                          className="text-primary break-all"
+                        >
+                          {entry.doi}
+                        </PaperLink>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  path
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+// A DOI property opens the paper: the library's PDF when it has one, else the DOI page.
+const DoiRow = ({ name, value }: { name: string; value: string }) => {
+  const { t } = useTranslation()
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-primary/60 tracking-wide whitespace-nowrap">{translatedPropertyName(t, name)}</span>:
+      <PaperLink doi={value} className="text-primary rounded p-1 break-all">
+        {value}
+      </PaperLink>
+    </div>
+  )
+}
+
+const PropertyRow = (props: Parameters<typeof TextPropertyRow>[0]) => {
+  if (props.name === 'file_path' && typeof props.value === 'string') {
+    return <SourceRow value={props.value} onClick={props.onClick} />
+  }
+  if (props.name === 'doi' && typeof props.value === 'string' && props.value.trim()) {
+    return <DoiRow name={props.name} value={props.value.trim()} />
+  }
+  return <TextPropertyRow {...props} />
+}
+
+const TextPropertyRow = ({
   name,
   value,
   onClick,
@@ -214,15 +324,8 @@ const PropertyRow = ({
     return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
   }
 
-  // file_path shows the Zotero label of each file (the filename stays in the tooltip)
-  const sourcePaths = name === 'file_path' && typeof value === 'string' ? value.split('<SEP>') : []
-  const getSourceLabel = useSourceLabels(sourcePaths)
-
   // Format the value to convert <SEP> to newlines
-  const formattedValue =
-    sourcePaths.length > 0
-      ? sourcePaths.map((p) => getSourceLabel(p) ?? p).join(';\n')
-      : formatValueWithSeparators(value)
+  const formattedValue = formatValueWithSeparators(value)
   let formattedTooltip = tooltip || formatValueWithSeparators(value)
 
   // If this is source_id field and truncate info exists, append it to the tooltip
@@ -259,7 +362,7 @@ const PropertyRow = ({
         {name === 'source_id' && truncate && <sup className="text-red-500">†</sup>}
       </span>:
       <Text
-        className={`hover:bg-primary/20 rounded p-1 overflow-hidden text-ellipsis${name === 'file_path' ? ' whitespace-pre-line' : ''}`}
+        className="hover:bg-primary/20 rounded p-1 overflow-hidden text-ellipsis"
         tooltipClassName="max-w-[min(24rem,calc(100vw-2rem))] -translate-x-13"
         text={formattedValue}
         tooltip={formattedTooltip}

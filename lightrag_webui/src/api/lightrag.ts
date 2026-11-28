@@ -850,6 +850,8 @@ export const getPapersByTopic = async (topic: string, limit: number = 50): Promi
 export type SourceLabel = {
   file_path: string
   authors: string | null
+  // "A", "A & B" or "A et al." (family names)
+  short_authors: string | null
   title: string | null
   year: string | null
   doi: string | null
@@ -859,6 +861,58 @@ export type SourceLabel = {
 export const getSourceLabels = async (filePaths: string[]): Promise<SourceLabel[]> => {
   const response = await axiosInstance.post('/graph/sources/labels', { file_paths: filePaths })
   return response.data.labels
+}
+
+// Where a paper stands relative to the knowledge base, and what can be done about it (fork).
+export type PaperKbState =
+  | 'in_kb'
+  | 'ingesting'
+  | 'queued'
+  | 'held'
+  | 'failed'
+  | 'pdf_not_held'
+  | 'no_pdf'
+
+export type PaperKbStatus = {
+  keys: string[]
+  doi: string | null
+  state: PaperKbState
+  held_keys: string[]
+  pdf: boolean
+  can_queue: boolean
+  upload: boolean
+}
+
+export type PaperIngestNext = {
+  queued: string[]
+  already: string[]
+  state: 'queued'
+}
+
+// A paper is named by its DOI, an attachment key or a parent item key, and by attachment keys.
+const paperFileParams = (paper: string, keys: string[]): URLSearchParams => {
+  const params = new URLSearchParams()
+  if (paper) params.set('paper', paper)
+  for (const key of keys) params.append('key', key)
+  return params
+}
+
+// The PDF the library holds for a paper; rejects with a 404 error when it holds none.
+export const getPaperFile = async (paper: string, keys: string[] = []): Promise<Blob> => {
+  const response = await axiosInstance.get(`/graph/papers/file?${paperFileParams(paper, keys)}`, {
+    responseType: 'blob'
+  })
+  return response.data
+}
+
+export const getPaperKbStatus = async (paper: string, keys: string[] = []): Promise<PaperKbStatus> => {
+  const response = await axiosInstance.get(`/graph/papers/kb_status?${paperFileParams(paper, keys)}`)
+  return response.data
+}
+
+export const ingestPaperNext = async (paper: string, keys: string[] = []): Promise<PaperIngestNext> => {
+  const response = await axiosInstance.post('/graph/papers/ingest_next', { paper, keys })
+  return response.data
 }
 
 export const getGraphLabels = async (): Promise<string[]> => {

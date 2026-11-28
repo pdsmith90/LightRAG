@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react'
-import { getSourceLabels } from '@/api/lightrag'
+import { getSourceLabels, type SourceLabel } from '@/api/lightrag'
 
 const BATCH_SIZE = 500
 
-// file_path -> "Authors · Title · Year · DOI", or null when the path has no Zotero entry
-const cache = new Map<string, string | null>()
+// file_path -> the Zotero item's fields ("Authors Year · Title · DOI" as `label`), or null when the
+// path has no Zotero entry
+const cache = new Map<string, SourceLabel | null>()
 const inFlight = new Set<string>()
 const listeners = new Set<() => void>()
 
 /**
- * Resolve corpus file paths to their Zotero label. The returned function gives the label,
+ * Resolve corpus file paths to their Zotero item. The returned function gives the item's fields,
  * or undefined while loading or when the path has no entry (callers fall back to the filename).
  */
-export const useSourceLabels = (filePaths: string[]): ((filePath: string) => string | undefined) => {
+export const useSourceEntries = (filePaths: string[]): ((filePath: string) => SourceLabel | undefined) => {
   const [, setVersion] = useState(0)
 
   useEffect(() => {
@@ -35,7 +36,7 @@ export const useSourceLabels = (filePaths: string[]): ((filePath: string) => str
         const batch = missing.slice(i, i + BATCH_SIZE)
         try {
           const labels = await getSourceLabels(batch)
-          labels.forEach((l) => cache.set(l.file_path, l.label))
+          labels.forEach((l) => cache.set(l.file_path, l.label ? l : null))
         } catch {
           // display only: keep showing the filename, and do not retry in a loop
         }
@@ -50,4 +51,10 @@ export const useSourceLabels = (filePaths: string[]): ((filePath: string) => str
   }, [wantedKey])
 
   return (filePath: string) => cache.get(filePath) ?? undefined
+}
+
+/** The label of each path: `useSourceEntries` reduced to the one-line text. */
+export const useSourceLabels = (filePaths: string[]): ((filePath: string) => string | undefined) => {
+  const getEntry = useSourceEntries(filePaths)
+  return (filePath: string) => getEntry(filePath)?.label ?? undefined
 }

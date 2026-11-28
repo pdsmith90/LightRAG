@@ -1,6 +1,8 @@
 /// <reference types="bun" />
 import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 
 import { renderWithProviders } from '@/test/render'
 import en from '@/locales/en.json'
@@ -421,5 +423,254 @@ describe('several chosen papers', () => {
     expect(
       screen.getByText('Showing 2 works cited by these papers and by other library papers')
     ).toBeTruthy()
+  })
+})
+
+describe('Influential badge', () => {
+  const influential = (facts: Record<string, unknown>) => ({
+    ...struct('10.1/ref', 'A reference'),
+    score: 1,
+    reasons: ['cites'],
+    citation: { source: 'both', is_influential: true, intents: [], n_contexts: null, ...facts }
+  })
+
+  const tooltipOf = async (facts: Record<string, unknown>) => {
+    answers['/graph/papers/related'] = { paper: struct('10.1/p', 'P'), related: [influential(facts)] }
+    const user = userEvent.setup()
+    renderWithProviders(<RelatedPanel papers={['10.1/p']} onOpen={() => {}} onPickCitation={() => {}} />)
+    await user.hover(await screen.findByText('Influential'))
+    await waitFor(() => expect(screen.queryAllByRole('tooltip')).toHaveLength(1))
+    await act(async () => {})
+    return screen.getByRole('tooltip').textContent ?? ''
+  }
+
+  test('explains why a citation is influential, with what the library holds for it', async () => {
+    const text = await tooltipOf({ intents: ['background', 'method'], n_contexts: 3 })
+    expect(text).toContain('Semantic Scholar marks a citation as influential')
+    expect(text).toContain('Valenzuela, Ha & Etzioni 2015')
+    expect(text).toContain('Here: 3 citing sentences in the library; intents: background, method')
+  })
+
+  test('says only what is known', async () => {
+    const text = await tooltipOf({ n_contexts: 1 })
+    expect(text).toContain('Here: 1 citing sentence in the library')
+    expect(text).not.toContain('intents')
+  })
+
+  test('omits the evidence line when nothing is known', async () => {
+    const text = await tooltipOf({})
+    expect(text).toContain('Semantic Scholar marks a citation as influential')
+    expect(text).not.toContain('Here:')
+  })
+
+  test('the citation panel carries the same explanation', async () => {
+    answers['/graph/papers/citation'] = {
+      citing: struct('10.1/a', 'A'),
+      cited: struct('10.1/b', 'B'),
+      edge: { source: 'both', is_influential: true, intents: ['result'], n_contexts: 2 },
+      contexts: []
+    }
+    const user = userEvent.setup()
+    renderWithProviders(<ContextsPanel pair={{ citing: '10.1/a', cited: '10.1/b' }} onSwap={() => {}} />)
+    await user.hover(await screen.findByText('Influential'))
+    await waitFor(() => expect(screen.queryAllByRole('tooltip')).toHaveLength(1))
+    expect(screen.getByRole('tooltip').textContent).toContain('intents: result')
+  })
+})
+
+describe('paper links in the panels', () => {
+  test('the byline of a paper is a link to its DOI, or a link without an address', async () => {
+    answers['/graph/papers/related'] = {
+      paper: struct('10.1/p', 'P'),
+      related: [
+        { ...struct('10.1/ref', 'A reference'), score: 1, reasons: ['cites'], citation: null },
+        { ...struct('10.1/nodoi', 'Another'), doi: null, keys: ['AAAA0001'], score: 1, reasons: ['cites'], citation: null }
+      ]
+    }
+    renderWithProviders(<RelatedPanel papers={['10.1/p']} onOpen={() => {}} onPickCitation={() => {}} />)
+    const withDoi = await screen.findByRole('link', { name: 'Author ref · Journal' })
+    expect(withDoi.getAttribute('href')).toBe('https://doi.org/10.1/ref')
+    const withoutDoi = screen.getByRole('link', { name: 'Author nodoi · Journal' })
+    expect(withoutDoi.getAttribute('href')).toBeNull()
+  })
+
+  test('a plain click opens the paper from the library, a modified click leaves it to the browser', async () => {
+    answers['/graph/papers/related'] = {
+      paper: struct('10.1/p', 'P'),
+      related: [{ ...struct('10.1/ref', 'A reference'), score: 1, reasons: ['cites'], citation: null }]
+    }
+    const opened = mock(() => null)
+    const realOpen = window.open
+    window.open = opened as any
+    try {
+      renderWithProviders(<RelatedPanel papers={['10.1/p']} onOpen={() => {}} onPickCitation={() => {}} />)
+      const link = await screen.findByRole('link', { name: 'Author ref · Journal' })
+      fireEvent.click(link, { ctrlKey: true })
+      expect(opened).not.toHaveBeenCalled()
+      fireEvent.click(link)
+      expect(opened).toHaveBeenCalledWith('', '_blank')
+    } finally {
+      window.open = realOpen
+    }
+  })
+
+  test('an outside work opens through the library too, its byline included', async () => {
+    answers['/graph/papers/outside'] = {
+      paper: struct('10.1/p', 'P'),
+      total: 1,
+      works: [
+        {
+          work_id: 'oa:W1',
+          doi: '10.9/outside',
+          title: 'An outside work',
+          year: 1995,
+          first_author: 'Alan Burns',
+          venue: 'JGR',
+          cited_by_count: 1,
+          n_library_citers: 2,
+          also_cited_by: []
+        }
+      ]
+    }
+    renderWithProviders(<OutsidePanel papers={['10.1/p']} onOpen={() => {}} />)
+    const byline = await screen.findByRole('link', { name: 'Alan Burns · 1995 · JGR' })
+    expect(byline.getAttribute('href')).toBe('https://doi.org/10.9/outside')
+  })
+})
+
+describe('the not-in-the-knowledge-base badge', () => {
+  const absent = (extra: Record<string, unknown> = {}) => ({
+    paper: struct('10.1/p', 'P'),
+    related: [{ ...struct('10.1/ref', 'A reference', { in_kb: false, ...extra }), score: 1, reasons: ['cites'], citation: null }]
+  })
+  const status = (extra: Record<string, unknown>) => ({
+    keys: ['AAAA0001'],
+    doi: '10.1/ref',
+    state: 'no_pdf',
+    held_keys: [],
+    pdf: false,
+    can_queue: false,
+    upload: false,
+    ...extra
+  })
+  const open = async () => {
+    renderWithProviders(<RelatedPanel papers={['10.1/p']} onOpen={() => {}} onPickCitation={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: strings.notInKb }))
+  }
+  let successes: string[]
+  const realSuccess = toast.success
+  beforeEach(() => {
+    successes = []
+    toast.success = mock((message: any) => {
+      successes.push(String(message))
+      return 1
+    }) as any
+  })
+  afterAll(() => {
+    toast.success = realSuccess
+  })
+
+  test('opens what the server says about the paper, with a link to its DOI', async () => {
+    answers['/graph/papers/related'] = absent()
+    answers['/graph/papers/kb_status'] = status({ state: 'pdf_not_held', pdf: true })
+    await open()
+    expect(await screen.findByText(en.citationGraph.kb.state.pdf_not_held)).toBeTruthy()
+    expect(requests.find((u) => u.includes('kb_status'))).toContain('paper=doi%3A10.1%2Fref')
+    const doi = screen.getByRole('link', { name: 'Open DOI' })
+    expect(doi.getAttribute('href')).toBe('https://doi.org/10.1/ref')
+    expect(doi.getAttribute('rel')).toBe('noreferrer')
+    expect(screen.queryByRole('button', { name: 'Ingest next' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Upload PDF...' })).toBeNull()
+  })
+
+  test('a held paper can be queued, and then reads as queued', async () => {
+    answers['/graph/papers/related'] = absent()
+    answers['/graph/papers/kb_status'] = status({ state: 'held', held_keys: ['AAAA0001'], can_queue: true })
+    answers['/graph/papers/ingest_next'] = { queued: ['AAAA0001'], already: [], state: 'queued' }
+    await open()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ingest next' }))
+    expect(await screen.findByText(en.citationGraph.kb.state.queued)).toBeTruthy()
+    expect(successes).toEqual([en.citationGraph.kb.queuedToast])
+    expect(screen.queryByRole('button', { name: 'Ingest next' })).toBeNull()
+  })
+
+  test('a held paper the server cannot queue only says it is waiting', async () => {
+    answers['/graph/papers/related'] = absent()
+    answers['/graph/papers/kb_status'] = status({ state: 'held', held_keys: ['AAAA0001'], can_queue: false })
+    await open()
+    expect(await screen.findByText(en.citationGraph.kb.state.held)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Ingest next' })).toBeNull()
+  })
+
+  test('a paper with no PDF offers an upload when the server takes uploads', async () => {
+    answers['/graph/papers/related'] = absent({ doi: null })
+    answers['/graph/papers/kb_status'] = status({ doi: null, upload: true })
+    await open()
+    expect(await screen.findByRole('button', { name: 'Upload PDF...' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Open DOI' })).toBeNull()
+  })
+
+  test('an uploaded PDF reports the server message, and a warning when it was filed under another DOI', async () => {
+    answers['/graph/papers/related'] = absent()
+    answers['/graph/papers/kb_status'] = status({ upload: true })
+    answers['/documents/upload'] = { status: 'success', message: 'Added to Zotero', doi: '10.1/OTHER' }
+    const warnings: string[] = []
+    const realWarning = toast.warning
+    toast.warning = mock((message: any) => {
+      warnings.push(String(message))
+      return 1
+    }) as any
+    try {
+      await open()
+      await screen.findByRole('button', { name: 'Upload PDF...' })
+      const input = document.querySelector('input[type="file"]') as HTMLInputElement
+      expect(input.getAttribute('accept')).toBe('application/pdf,.pdf')
+      fireEvent.change(input, { target: { files: [new File(['%PDF'], 'paper.pdf', { type: 'application/pdf' })] } })
+      await waitFor(() => expect(successes).toEqual(['Added to Zotero']))
+      expect(warnings).toEqual([
+        'The PDF was filed under another DOI (10.1/OTHER), not this paper\'s (10.1/ref).'
+      ])
+      expect(requests).toContain('/documents/upload')
+    } finally {
+      toast.warning = realWarning
+    }
+  })
+
+  test('an upload filed under the same DOI (any case) gives no warning', async () => {
+    answers['/graph/papers/related'] = absent()
+    answers['/graph/papers/kb_status'] = status({ upload: true })
+    answers['/documents/upload'] = { status: 'success', message: 'Added to Zotero', doi: '10.1/REF' }
+    const warning = mock(() => 1)
+    const realWarning = toast.warning
+    toast.warning = warning as any
+    try {
+      await open()
+      await screen.findByRole('button', { name: 'Upload PDF...' })
+      const input = document.querySelector('input[type="file"]') as HTMLInputElement
+      fireEvent.change(input, { target: { files: [new File(['%PDF'], 'paper.pdf', { type: 'application/pdf' })] } })
+      await waitFor(() => expect(successes).toEqual(['Added to Zotero']))
+      expect(warning).not.toHaveBeenCalled()
+    } finally {
+      toast.warning = realWarning
+    }
+  })
+
+  test.each(['queued', 'ingesting', 'in_kb', 'failed'])('a %s paper has text and no action', async (state) => {
+    answers['/graph/papers/related'] = absent()
+    answers['/graph/papers/kb_status'] = status({ state, held_keys: ['AAAA0001'], can_queue: true, upload: true })
+    await open()
+    expect(await screen.findByText((en.citationGraph.kb.state as Record<string, string>)[state])).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Ingest next' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Upload PDF...' })).toBeNull()
+  })
+
+  test('a paper in the knowledge base has no badge', async () => {
+    answers['/graph/papers/related'] = {
+      paper: struct('10.1/p', 'P'),
+      related: [{ ...struct('10.1/ref', 'A reference'), score: 1, reasons: ['cites'], citation: null }]
+    }
+    renderWithProviders(<RelatedPanel papers={['10.1/p']} onOpen={() => {}} onPickCitation={() => {}} />)
+    await screen.findByText('A reference')
+    expect(screen.queryByRole('button', { name: strings.notInKb })).toBeNull()
   })
 })

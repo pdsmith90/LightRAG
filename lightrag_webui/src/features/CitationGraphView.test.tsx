@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { fireEvent, screen, within } from '@testing-library/react'
 import { Toaster, toast } from 'sonner'
 import '@/test/webglStub'
@@ -90,6 +90,53 @@ describe('CitationGraphView', () => {
     })
     expect(await screen.findByText('Alpha measures gravity leakage.', {}, { timeout: 3000 })).toBeTruthy()
     expect(screen.getByText('Beta 2020')).toBeTruthy()
+  })
+
+  test('the DOI of a search result is a link that opens the paper without choosing it', async () => {
+    const result = {
+      paper: '10.1/a',
+      doi: '10.1/a',
+      keys: ['AAAA0001'],
+      title: 'Alpha 2020',
+      citation: 'Alpha 2020',
+      year: '2020',
+      n_refs: null,
+      n_cited: null,
+      n_cited_in_kb: null
+    }
+    __setAxiosAdapterForTests(async (config: any) => {
+      const found = new URL(config.url, 'http://x').pathname === '/graph/papers/search'
+      const data = found ? [result] : { total: 0, topics: [] }
+      return { data, status: 200, statusText: 'OK', headers: {}, config }
+    })
+    const opened = mock(() => null)
+    const realOpen = window.open
+    window.open = opened as any
+    try {
+      setStatus(true)
+      renderWithProviders(<CitationGraphView />)
+      fireEvent.click(screen.getByRole('combobox', { name: strings.search.label }))
+      fireEvent.change(await screen.findByPlaceholderText(strings.search.searchPlaceholder), {
+        target: { value: 'a' }
+      })
+      const link = await screen.findByRole('link', { name: '10.1/a' }, { timeout: 3000 })
+      expect(link.getAttribute('href')).toBe('https://doi.org/10.1/a')
+
+      // a modified click is the browser's, and still must not pick the option under the link
+      fireEvent.click(link, { ctrlKey: true })
+      expect(opened).not.toHaveBeenCalled()
+      expect(screen.getByText(strings.emptyPaper)).toBeTruthy()
+
+      fireEvent.pointerDown(link)
+      fireEvent.mouseDown(link)
+      fireEvent.click(link)
+      expect(opened).toHaveBeenCalledWith('', '_blank')
+      // not chosen: no chip, and the map is not asked for
+      expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull()
+      expect(screen.getByText(strings.emptyPaper)).toBeTruthy()
+    } finally {
+      window.open = realOpen
+    }
   })
 
   test('opens on the Paper view with a search and switches to the Topics view', async () => {

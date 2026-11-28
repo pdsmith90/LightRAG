@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { getOutsideWorks } from '@/api/lightrag'
+import PaperLink from '@/components/PaperLink'
 import { fannedMissing, fannedReason, fanOut, mergeOutside, paperTitle } from '@/lib/citationGraph'
 import PanelBody from './PanelBody'
 import { useFetched } from './useFetched'
@@ -41,19 +42,16 @@ const OutsidePanel = ({ papers, onOpen }: { papers: string[]; onOpen: (id: strin
             {works.map((work) => (
               <li key={work.work_id} className="border-border/60 flex flex-col gap-1 border-b px-3 py-2">
                 {work.doi ? (
-                  <a
-                    className="text-sm font-medium hover:underline"
-                    href={`https://doi.org/${work.doi}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
+                  <PaperLink className="text-sm font-medium" doi={work.doi}>
                     {work.title || work.doi}
-                  </a>
+                  </PaperLink>
                 ) : (
                   <span className="text-sm font-medium">{work.title || work.work_id}</span>
                 )}
                 <div className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
-                  <span>{[work.first_author, work.year, work.venue].filter(Boolean).join(' · ')}</span>
+                  <PaperLink doi={work.doi}>
+                    {[work.first_author, work.year, work.venue].filter(Boolean).join(' · ')}
+                  </PaperLink>
                   <span>{t('citationGraph.outside.libraryCiters', { count: work.n_library_citers })}</span>
                 </div>
                 {work.also_cited_by.length > 0 && (

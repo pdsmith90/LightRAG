@@ -13,6 +13,7 @@ import {
   type CitationPair,
   type RelatedFrom
 } from '@/lib/citationGraph'
+import InfluentialBadge from './InfluentialBadge'
 import PanelBody from './PanelBody'
 import PaperRow from './PaperRow'
 import { useFetched } from './useFetched'
@@ -69,11 +70,7 @@ const RelatedPanel = ({
             {t('citationGraph.related.sharedAuthors', { count: item.shared_authors })}
           </Badge>
         )}
-        {facts?.is_influential && (
-          <Badge variant="secondary" className="font-normal">
-            {t('citationGraph.influential')}
-          </Badge>
-        )}
+        {facts?.is_influential && <InfluentialBadge facts={facts} />}
         {facts?.intents.map((intent) => (
           <Badge key={intent} variant="outline" className="font-normal">
             {intent}

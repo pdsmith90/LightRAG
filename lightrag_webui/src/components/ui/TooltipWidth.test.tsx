@@ -249,7 +249,10 @@ describe('tooltip width call sites', () => {
       'max-w-[min(42rem,calc(100vw-2rem))]',
       'max-w-[min(42rem,calc(100vw-2rem))]'
     ],
-    'components/graph/PropertiesView.tsx': ['max-w-[min(24rem,calc(100vw-2rem))]'],
+    'components/graph/PropertiesView.tsx': [
+      'max-w-[min(24rem,calc(100vw-2rem))]',
+      'max-w-[min(24rem,calc(100vw-2rem))]'
+    ],
     'components/graph/PropertyRowComponents.tsx': ['max-w-[min(20rem,calc(100vw-2rem))]']
   }
 

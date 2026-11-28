@@ -20,6 +20,7 @@ import { LoaderIcon, ChevronDownIcon, ClockIcon, ZapIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAiContentNoticeStore } from '@/stores/aiContentNotice'
 import { shouldShowAiContentNotice } from '@/lib/aiContentNotice'
+import { doiFromUrl, isPlainClick, openPaper } from '@/lib/openPaper'
 
 // KaTeX configuration options interface
 interface KaTeXOptions {
@@ -172,8 +173,30 @@ export const ChatMessage = ({
     ul: ({ children }: { children?: ReactNode }) => <ul className="list-disc pl-5 my-2">{children}</ul>,
     ol: ({ children }: { children?: ReactNode }) => <ol className="list-decimal pl-5 my-2">{children}</ol>,
     li: ({ children }: { children?: ReactNode }) => <li className="my-1">{children}</li>,
+    // A DOI link of the answer (the references) opens the library's PDF, or the DOI page when
+    // the library has none; a modifier click keeps the browser's own handling.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `node` is react-markdown's, not an attribute
+    a: ({ node: _node, href, children, ...rest }: any) => {
+      const doi = doiFromUrl(href)
+      if (!doi) return <a href={href} {...rest}>{children}</a>
+      return (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          {...rest}
+          onClick={(event) => {
+            if (!isPlainClick(event)) return
+            event.preventDefault()
+            void openPaper({ doi }, t)
+          }}
+        >
+          {children}
+        </a>
+      )
+    },
     table: ScrollableTable
-  }), [message.mermaidRendered, message.role]);
+  }), [message.mermaidRendered, message.role, t]);
 
   const thinkingMarkdownComponents = useMemo(() => ({
     code: (props: any) => (<CodeHighlight {...props} renderAsDiagram={message.mermaidRendered ?? false} messageRole={message.role} />),

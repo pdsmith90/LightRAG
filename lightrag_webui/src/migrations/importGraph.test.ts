@@ -148,7 +148,9 @@ describe('navigation core stays graph-free', () => {
 describe('no path-rewriting hard navigation in the SPA', () => {
   test('frontend source contains no location.href= / location.replace( / location.assign(', () => {
     // Use the shared platform-independent walker rather than a POSIX shell.
+    // lib/openPaper.ts points a NEW tab at a PDF or a DOI page; it never moves the SPA's own location.
     const offenders = sourceFiles(SRC, file => /\.tsx?$/.test(file) && !file.includes('.test.'))
+      .filter(file => !file.endsWith('/lib/openPaper.ts'))
       .filter(file => /location\.href\s*=|location\.replace\(|location\.assign\(/.test(readFileSync(file, 'utf8')))
     expect(offenders).toEqual([])
   })

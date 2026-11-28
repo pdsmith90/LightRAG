@@ -6,6 +6,7 @@ import { getPaperCitation } from '@/api/lightrag'
 import Badge from '@/components/ui/Badge'
 import Button from '@/components/ui/Button'
 import { paperTitle, type CitationPair } from '@/lib/citationGraph'
+import InfluentialBadge from './InfluentialBadge'
 import PanelBody from './PanelBody'
 import { useFetched } from './useFetched'
 
@@ -60,11 +61,7 @@ const ContextsPanel = ({
           )}
           {edge && (
             <div className="flex flex-wrap items-center gap-1 text-xs">
-              {edge.is_influential && (
-                <Badge variant="secondary" className="font-normal">
-                  {t('citationGraph.influential')}
-                </Badge>
-              )}
+              {edge.is_influential && <InfluentialBadge facts={edge} />}
               {edge.intents.map((intent) => (
                 <Badge key={intent} variant="outline" className="font-normal">
                   {intent}

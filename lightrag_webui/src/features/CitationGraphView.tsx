@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Check, X } from 'lucide-react'
 
 import { searchPapers, type PaperSummary } from '@/api/lightrag'
+import PaperLink from '@/components/PaperLink'
 import { AsyncSelect } from '@/components/ui/AsyncSelect'
 import Badge from '@/components/ui/Badge'
 import Button from '@/components/ui/Button'
@@ -133,7 +134,15 @@ export default function CitationGraphView() {
                   />
                   <div className="min-w-0 truncate" title={`${item.citation}\n${item.doi || item.paper}`}>
                     <div className="truncate">{item.citation || item.paper}</div>
-                    <div className="text-muted-foreground truncate text-xs">{item.doi || item.paper}</div>
+                    <div className="text-muted-foreground truncate text-xs">
+                      {item.doi ? (
+                        <PaperLink paper={item.paper} doi={item.doi} keys={item.keys} isolate className="text-primary">
+                          {item.doi}
+                        </PaperLink>
+                      ) : (
+                        item.paper
+                      )}
+                    </div>
                     {item.tldr && (
                       <div className="text-muted-foreground line-clamp-2 w-0 min-w-full text-xs whitespace-normal">{item.tldr}</div>
                     )}

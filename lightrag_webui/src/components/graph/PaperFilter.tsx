@@ -14,6 +14,7 @@ import {
   Waypoints,
   X
 } from 'lucide-react'
+import PaperLink from '@/components/PaperLink'
 import { AsyncSelect } from '@/components/ui/AsyncSelect'
 import Badge from '@/components/ui/Badge'
 import Button from '@/components/ui/Button'
@@ -248,7 +249,13 @@ const PaperFilter = () => {
                 <div className="min-w-0 truncate" title={`${item.citation}\n${item.doi || item.paper}`}>
                   <div className="truncate">{item.citation || item.paper}</div>
                   <div className="text-muted-foreground truncate text-xs">
-                    {item.doi || item.paper}
+                    {item.doi ? (
+                      <PaperLink paper={item.paper} doi={item.doi} keys={item.keys} isolate className="text-primary">
+                        {item.doi}
+                      </PaperLink>
+                    ) : (
+                      item.paper
+                    )}
                     {item.n_cited_in_kb != null &&
                       ` · ${t('graphPanel.paperFilter.referencesInKb', { count: item.n_cited_in_kb })}`}
                   </div>

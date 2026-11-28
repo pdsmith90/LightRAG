@@ -7,6 +7,7 @@ import type { AbstractGraph } from 'graphology-types'
 import { Check, CircleDot, Orbit, Plus } from 'lucide-react'
 
 import { queryPaperMap } from '@/api/lightrag'
+import PaperLink from '@/components/PaperLink'
 import Button from '@/components/ui/Button'
 import useIsDarkMode from '@/hooks/useIsDarkMode'
 import { edgeColorDarkTheme, labelColorDarkTheme, labelColorLightTheme } from '@/lib/constants'
@@ -31,6 +32,7 @@ import {
   writeMapHops,
   type MapHops
 } from '@/lib/paperFilter'
+import NotInKbBadge from './NotInKbBadge'
 import { useFetched } from './useFetched'
 
 import '@react-sigma/core/lib/style.css'
@@ -151,6 +153,13 @@ const PaperMap = ({
   const nodeName = (id: string) => data?.nodes.find((n) => n.id === id)?.labels?.[0] ?? id
   const structId = (id: string) =>
     (data?.nodes.find((n) => n.id === id)?.properties?.paper_id as string | undefined) ?? id
+  // The storage keys of a node's attachments: the one in the knowledge base first.
+  const attachmentKeys = (id: string): string[] => {
+    const info = data?.nodes.find((n) => n.id === id)?.properties ?? {}
+    return [info.attachment_key, ...(info.attachment_keys ?? [])].filter(
+      (key): key is string => typeof key === 'string' && !!key
+    )
+  }
   // A chosen paper may be named by its DOI or by a key: the node's other ids say which it is.
   const togglePaper = (id: string) => {
     const info = data?.nodes.find((n) => n.id === id)?.properties ?? {}
@@ -243,8 +252,22 @@ const PaperMap = ({
             {node && (
               <>
                 <div className="font-medium">{node.properties?.title ?? nodeName(node.id)}</div>
-                <div className="text-muted-foreground text-xs">
-                  {[nodeName(node.id), node.properties?.venue, node.properties?.topic].filter(Boolean).join(' · ')}
+                <div className="text-muted-foreground flex flex-wrap items-center gap-x-1 gap-y-1 text-xs">
+                  <PaperLink
+                    paper={structId(node.id)}
+                    doi={node.properties?.doi}
+                    keys={attachmentKeys(node.id)}
+                  >
+                    {[nodeName(node.id), node.properties?.venue].filter(Boolean).join(' · ')}
+                  </PaperLink>
+                  {node.properties?.topic && <span>· {node.properties.topic}</span>}
+                  {node.properties?.in_kb === false && (
+                    <NotInKbBadge
+                      paper={structId(node.id)}
+                      doi={node.properties?.doi}
+                      keys={attachmentKeys(node.id)}
+                    />
+                  )}
                 </div>
                 {node.properties?.tldr && (
                   <p className="text-muted-foreground text-xs">{node.properties.tldr}</p>

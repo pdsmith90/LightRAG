@@ -2,11 +2,12 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { StructPaper } from '@/api/lightrag'
-import Badge from '@/components/ui/Badge'
+import PaperLink from '@/components/PaperLink'
 import { paperByline, paperTitle } from '@/lib/citationGraph'
+import NotInKbBadge from './NotInKbBadge'
 
-// One paper of a list: its title (a click makes it the tab's paper), who and where, how often
-// the library cites it and, as `children`, what the list says about it.
+// One paper of a list: its title (a click makes it the tab's paper), who and where (a link that
+// opens the paper), how often the library cites it and, as `children`, what the list says about it.
 const PaperRow = ({
   paper,
   onOpen,
@@ -28,15 +29,15 @@ const PaperRow = ({
         {paperTitle(paper)}
       </button>
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <span>{paperByline(paper)}</span>
+        {paperByline(paper) && (
+          <PaperLink paper={paper.paper_id} doi={paper.doi} keys={paper.keys}>
+            {paperByline(paper)}
+          </PaperLink>
+        )}
         {paper.cited_by_library > 0 && (
           <span>{t('citationGraph.citedByLibrary', { count: paper.cited_by_library })}</span>
         )}
-        {!paper.in_kb && (
-          <Badge variant="outline" className="px-1.5 py-0 font-normal">
-            {t('citationGraph.notInKb')}
-          </Badge>
-        )}
+        {!paper.in_kb && <NotInKbBadge paper={paper.paper_id} doi={paper.doi} keys={paper.keys} />}
       </div>
       {paper.tldr && (
         <p className="text-muted-foreground line-clamp-2 text-xs" title={paper.tldr}>
