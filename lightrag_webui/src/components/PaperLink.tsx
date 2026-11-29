@@ -49,7 +49,7 @@ const PaperLink = ({
 
   return (
     <a
-      className={cn('hover:underline', className)}
+      className={cn('text-blue-600 hover:underline dark:text-blue-400', className)}
       href={doi ? doiUrl(doi) : undefined}
       target="_blank"
       rel="noreferrer"

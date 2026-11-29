@@ -92,7 +92,7 @@ const NotInKbBadge = ({
           {t('citationGraph.notInKb')}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 p-3 text-sm">
+      <PopoverContent align="start" avoidCollisions collisionPadding={8} className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 p-3 text-sm">
         {loading && <p className="text-muted-foreground">{t('citationGraph.loading')}</p>}
         {!!error && !loading && (
           <p className="text-destructive">
@@ -102,7 +102,7 @@ const NotInKbBadge = ({
         {state && <p>{t(`citationGraph.kb.state.${state}`)}</p>}
         {knownDoi && (
           <a
-            className="text-primary w-fit hover:underline"
+            className="w-fit text-blue-600 hover:underline dark:text-blue-400"
             href={doiUrl(knownDoi)}
             target="_blank"
             rel="noreferrer"

@@ -250,7 +250,7 @@ const PaperFilter = () => {
                   <div className="truncate">{item.citation || item.paper}</div>
                   <div className="text-muted-foreground truncate text-xs">
                     {item.doi ? (
-                      <PaperLink paper={item.paper} doi={item.doi} keys={item.keys} isolate className="text-primary">
+                      <PaperLink paper={item.paper} doi={item.doi} keys={item.keys} isolate>
                         {item.doi}
                       </PaperLink>
                     ) : (

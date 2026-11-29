@@ -233,7 +233,7 @@ const SourceRow = ({ value, onClick }: { value: string; onClick?: () => void }) 
                         <PaperLink
                           doi={entry.doi}
                           keys={[zoteroKeyOfPath(path)].filter((k): k is string => !!k)}
-                          className="text-primary break-all"
+                          className="break-all"
                         >
                           {entry.doi || t('graphPanel.propertiesView.sources.pdf')}
                         </PaperLink>
@@ -258,7 +258,7 @@ const DoiRow = ({ name, value }: { name: string; value: string }) => {
   return (
     <div className="flex items-center gap-2">
       <span className="text-primary/60 tracking-wide whitespace-nowrap">{translatedPropertyName(t, name)}</span>:
-      <PaperLink doi={value} className="text-primary rounded p-1 break-all">
+      <PaperLink doi={value} className="rounded p-1 break-all">
         {value}
       </PaperLink>
     </div>
