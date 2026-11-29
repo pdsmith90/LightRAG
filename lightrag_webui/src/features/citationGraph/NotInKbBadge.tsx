@@ -69,6 +69,11 @@ const NotInKbBadge = ({
       const result = await uploadDocument(file)
       setUploaded(true)
       toast.success(result.message)
+      // A Zotero upload that made a new item (a stub or a CrossRef record) did not attach the PDF to
+      // this paper's item.
+      if ('metadata' in result && result.metadata !== 'existing') {
+        toast.warning(t('citationGraph.kb.separateItem'))
+      }
       const filedUnder = 'doi' in result ? result.doi : ''
       if (filedUnder && knownDoi && !sameDoi(filedUnder, knownDoi)) {
         toast.warning(t('citationGraph.kb.otherDoi', { doi: filedUnder, expected: knownDoi }))

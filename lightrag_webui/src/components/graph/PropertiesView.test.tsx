@@ -176,10 +176,16 @@ describe('PropertiesView source and DOI rows', () => {
     '...truncated...(KEEP 2/5)'
   ]
   let requested: string[][]
+  let fileRequests: string[]
 
   beforeEach(() => {
     requested = []
+    fileRequests = []
     __setAxiosAdapterForTests(async (config: any) => {
+      if (String(config.url).startsWith('/graph/papers/file')) {
+        fileRequests.push(config.url)
+        throw { response: { status: 404, statusText: 'Not Found', data: { detail: 'no_pdf' } }, config }
+      }
       const asked: string[] = JSON.parse(config.data).file_paths
       requested.push(asked)
       const labels = asked.map((file_path) => ({
@@ -237,12 +243,54 @@ describe('PropertiesView source and DOI rows', () => {
     expect(link.getAttribute('href')).toBe('https://doi.org/10.1/mascon')
     expect(link.closest('li')?.getAttribute('title')).toBe('AAAA0001__mascon.md')
     expect(link.closest('li')?.textContent).toBe('Okafor et al. 2019 · Mascon leakage · 10.1/mascon')
-    expect(screen.getByText('Varga 2014 · No DOI here').closest('li')?.querySelector('a')).toBeNull()
+    // no DOI: the library's PDF by the file's key, with no address
+    const pdf = screen.getByRole('link', { name: 'PDF' })
+    expect(pdf.getAttribute('href')).toBeNull()
+    expect(pdf.closest('li')?.textContent).toBe('Varga 2014 · No DOI here · PDF')
     expect(screen.getByText('notes.md').closest('li')?.getAttribute('title')).toBe('notes.md')
     expect(screen.getAllByText('... and 3 more sources not kept').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByText(oneLine))
     expect(screen.queryByRole('link', { name: '10.1/mascon' })).toBeNull()
+  })
+
+  test('a labelled source with a key but no DOI opens the library PDF by that key', async () => {
+    const tab = { document: { body: {} }, location: {}, close: () => {} }
+    const opened = mock(() => tab)
+    const realOpen = window.open
+    window.open = opened as any
+    try {
+      showNode({ file_path: paths.join('<SEP>') })
+      renderWithProviders(<PropertiesView />)
+      fireEvent.click(await screen.findByText(oneLine))
+      fireEvent.click(await screen.findByRole('link', { name: 'PDF' }))
+      expect(opened).toHaveBeenCalledWith('', '_blank')
+      await waitFor(() => expect(fileRequests).toEqual(['/graph/papers/file?key=BBBB0002']))
+    } finally {
+      window.open = realOpen
+    }
+  })
+
+  test('the opened list closes when another node is selected', async () => {
+    showNode({ file_path: 'AAAA0001__mascon.md' })
+    const raw = useGraphStore.getState().rawGraph!
+    raw.nodes.push({
+      ...(raw.nodes[0] as any),
+      id: 'N2',
+      labels: ['N2'],
+      properties: { entity_type: 'Field', file_path: 'BBBB0002__no_doi.md' }
+    })
+    raw.nodeIdMap = { N1: 0, N2: 1 }
+    useGraphStore.getState().sigmaGraph!.addNode('N2', { label: 'N2', x: 0, y: 0, size: 10, color: '#fff' })
+    renderWithProviders(<PropertiesView />)
+    fireEvent.click(await screen.findByText('Okafor et al. 2019 · Mascon leakage · 10.1/mascon'))
+    expect(await screen.findByRole('link', { name: '10.1/mascon' })).toBeTruthy()
+
+    act(() => useGraphStore.getState().setSelectedNode('N2'))
+    expect(await screen.findByText('Varga 2014 · No DOI here')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'PDF' })).toBeNull()
+    fireEvent.click(screen.getByText('Varga 2014 · No DOI here'))
+    expect(screen.getByRole('link', { name: 'PDF' })).toBeTruthy()
   })
 
   test('an entry that says no count still reads as sources not kept', async () => {

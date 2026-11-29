@@ -613,7 +613,12 @@ describe('the not-in-the-knowledge-base badge', () => {
   test('an uploaded PDF reports the server message, and a warning when it was filed under another DOI', async () => {
     answers['/graph/papers/related'] = absent()
     answers['/graph/papers/kb_status'] = status({ upload: true })
-    answers['/documents/upload'] = { status: 'success', message: 'Added to Zotero', doi: '10.1/OTHER' }
+    answers['/documents/upload'] = {
+      status: 'success',
+      message: 'Added to Zotero',
+      doi: '10.1/OTHER',
+      metadata: 'existing'
+    }
     const warnings: string[] = []
     const realWarning = toast.warning
     toast.warning = mock((message: any) => {
@@ -639,7 +644,12 @@ describe('the not-in-the-knowledge-base badge', () => {
   test('an upload filed under the same DOI (any case) gives no warning', async () => {
     answers['/graph/papers/related'] = absent()
     answers['/graph/papers/kb_status'] = status({ upload: true })
-    answers['/documents/upload'] = { status: 'success', message: 'Added to Zotero', doi: '10.1/REF' }
+    answers['/documents/upload'] = {
+      status: 'success',
+      message: 'Added to Zotero',
+      doi: '10.1/REF',
+      metadata: 'existing'
+    }
     const warning = mock(() => 1)
     const realWarning = toast.warning
     toast.warning = warning as any
@@ -653,6 +663,46 @@ describe('the not-in-the-knowledge-base badge', () => {
     } finally {
       toast.warning = realWarning
     }
+  })
+
+  const uploadWarnings = async (uploaded: Record<string, unknown>, known: Record<string, unknown> = {}) => {
+    answers['/graph/papers/related'] = absent(known)
+    answers['/graph/papers/kb_status'] = status({ upload: true, ...('doi' in known ? { doi: known.doi } : {}) })
+    answers['/documents/upload'] = { status: 'success', message: 'Added to Zotero', ...uploaded }
+    const warnings: string[] = []
+    const realWarning = toast.warning
+    toast.warning = mock((message: any) => {
+      warnings.push(String(message))
+      return 1
+    }) as any
+    try {
+      await open()
+      await screen.findByRole('button', { name: 'Upload PDF...' })
+      const input = document.querySelector('input[type="file"]') as HTMLInputElement
+      fireEvent.change(input, { target: { files: [new File(['%PDF'], 'paper.pdf', { type: 'application/pdf' })] } })
+      await waitFor(() => expect(successes).toEqual(['Added to Zotero']))
+      return warnings
+    } finally {
+      toast.warning = realWarning
+    }
+  }
+
+  test('a stub item made by the upload is said not to carry the PDF for this paper', async () => {
+    const warnings = await uploadWarnings({ metadata: 'stub', doi: '' })
+    expect(warnings).toEqual([en.citationGraph.kb.separateItem])
+  })
+
+  test('a new CrossRef item with no DOI known here gives the separate-item warning only', async () => {
+    const warnings = await uploadWarnings({ metadata: 'crossref', doi: '10.1/NEW' }, { doi: null })
+    expect(warnings).toEqual([en.citationGraph.kb.separateItem])
+  })
+
+  test('a new item filed under another DOI gives both warnings', async () => {
+    const warnings = await uploadWarnings({ metadata: 'crossref', doi: '10.1/NEW' })
+    expect(warnings).toEqual([
+      en.citationGraph.kb.separateItem,
+      'The PDF was filed under another DOI (10.1/NEW), not this paper\'s (10.1/ref).'
+    ])
   })
 
   test.each(['queued', 'ingesting', 'in_kb', 'failed'])('a %s paper has text and no action', async (state) => {

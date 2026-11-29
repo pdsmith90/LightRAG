@@ -47,6 +47,7 @@ describe('openPaper', () => {
   const realRevoke = URL.revokeObjectURL
   let requests: string[]
   let tab: { document: any; location: { href: string }; opener: unknown; close: ReturnType<typeof mock> }
+  let link: { rel: string; href: string; click: ReturnType<typeof mock> }
   let toasts: string[]
 
   const answer = (status: number) =>
@@ -64,7 +65,17 @@ describe('openPaper', () => {
   beforeEach(() => {
     requests = []
     toasts = []
-    tab = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, opener: 'page', close: mock(() => {}) }
+    link = { rel: '', href: '', click: mock(() => {}) }
+    tab = {
+      document: {
+        title: '',
+        body: { textContent: '', appendChild: mock(() => {}) },
+        createElement: mock(() => link)
+      },
+      location: { href: '' },
+      opener: 'page',
+      close: mock(() => {})
+    }
     window.open = mock(() => tab) as any
     URL.createObjectURL = mock(() => 'blob:pdf-1') as any
     URL.revokeObjectURL = mock(() => {}) as any
@@ -101,8 +112,12 @@ describe('openPaper', () => {
   test.each([404, 501, 500])('a %d answer sends the tab to the DOI page, cut off from this page', async (status) => {
     answer(status)
     await openPaper({ doi: '10.1/a b' }, t)
-    expect(tab.location.href).toBe('https://doi.org/10.1/a%20b')
+    // a link clicked in the tab's own document, so doi.org gets no Referer from this page
+    expect(tab.location.href).toBe('')
     expect(tab.opener).toBeNull()
+    expect(link.href).toBe('https://doi.org/10.1/a%20b')
+    expect(link.rel).toBe('noreferrer noopener')
+    expect(link.click).toHaveBeenCalledTimes(1)
     expect(tab.close).not.toHaveBeenCalled()
   })
 
@@ -111,7 +126,43 @@ describe('openPaper', () => {
       throw new Error('Network Error')
     })
     await openPaper({ doi: '10.1/a' }, t)
-    expect(tab.location.href).toBe('https://doi.org/10.1/a')
+    expect(link.href).toBe('https://doi.org/10.1/a')
+    expect(link.click).toHaveBeenCalledTimes(1)
+  })
+
+  test('a second call for the same paper while one is opening opens nothing', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    __setAxiosAdapterForTests(async (config: any) => {
+      requests.push(config.url)
+      await gate
+      return { data: new Blob(['%PDF']), status: 200, statusText: 'OK', headers: {}, config }
+    })
+    const target = { paper: '10.1/a', doi: '10.1/a', keys: ['AAAA0001'] }
+    const first = openPaper(target, t)
+    await openPaper({ ...target, keys: ['AAAA0001'] }, t)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect((window.open as any).mock.calls.length).toBe(1)
+    expect(requests.length).toBe(1)
+    // another paper is not held up by it
+    const other = openPaper({ doi: '10.1/other' }, t)
+    expect((window.open as any).mock.calls.length).toBe(2)
+
+    release()
+    await Promise.all([first, other])
+    // done: the same paper can be opened again
+    await openPaper(target, t)
+    expect((window.open as any).mock.calls.length).toBe(3)
+    expect(requests.length).toBe(3)
+  })
+
+  test('a failed open releases the paper too', async () => {
+    answer(404)
+    await openPaper({ doi: '10.1/again' }, t)
+    await openPaper({ doi: '10.1/again' }, t)
+    expect((window.open as any).mock.calls.length).toBe(2)
   })
 
   test('with no PDF and no DOI the tab closes and a toast says so', async () => {

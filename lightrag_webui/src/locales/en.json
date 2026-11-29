@@ -352,7 +352,8 @@
       "editPropertyDescription": "Edit the property value in the text area below.",
       "sources": {
         "moreNotKept": "... and {{count}} more sources not kept",
-        "moreNotKeptUnknown": "... and more sources not kept"
+        "moreNotKeptUnknown": "... and more sources not kept",
+        "pdf": "PDF"
       },
       "errors": {
         "duplicateName": "Node name already exists",
@@ -531,6 +532,7 @@
       "ingestNext": "Ingest next",
       "upload": "Upload PDF...",
       "queuedToast": "Queued: released ahead of the next wave",
+      "separateItem": "A new Zotero item was created, so the PDF was not attached to this paper. It will enter the knowledge base as a separate item, and this paper stays without a PDF.",
       "otherDoi": "The PDF was filed under another DOI ({{doi}}), not this paper's ({{expected}}).",
       "statusError": "Could not read this paper's status: {{message}}",
       "actionError": "Failed: {{message}}"

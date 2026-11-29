@@ -40,15 +40,30 @@ export const isPlainClick = (event: {
   altKey: boolean
 }): boolean => event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
 
+// Targets being opened now: a second click on the same paper meanwhile opens nothing.
+const inFlight = new Set<string>()
+
 /**
  * Open a paper in a new tab: the library's own PDF when the server holds one, else the DOI page.
  *
  * The tab opens at once (a pop-up opened after the request would no longer count as the click's
  * doing), says it is opening, and is then sent to the PDF, or to doi.org when the library has no
- * PDF or cannot be reached. With no PDF and no DOI the tab closes and a toast says so.
+ * PDF or cannot be reached. With no PDF and no DOI the tab closes and a toast says so. While a
+ * paper is being opened, another call for the same paper does nothing.
  */
 export const openPaper = async (target: PaperTarget, t: TFunction): Promise<void> => {
   const doi = target.doi?.trim() || ''
+  const id = JSON.stringify([target.paper ?? '', doi, target.keys ?? []])
+  if (inFlight.has(id)) return
+  inFlight.add(id)
+  try {
+    await openInNewTab(target, doi, t)
+  } finally {
+    inFlight.delete(id)
+  }
+}
+
+const openInNewTab = async (target: PaperTarget, doi: string, t: TFunction): Promise<void> => {
   const win = window.open('', '_blank')
   if (!win) {
     toast.error(t('citationGraph.paperLink.popupBlocked'))
@@ -62,6 +77,7 @@ export const openPaper = async (target: PaperTarget, t: TFunction): Promise<void
   }
   try {
     const blob = await getPaperFile(target.paper || doi, target.keys ?? [])
+    // The PDF viewer's own download names the file after this blob URL, not after the PDF.
     const url = URL.createObjectURL(blob)
     setTimeout(() => URL.revokeObjectURL(url), OBJECT_URL_TTL_MS)
     win.location.href = url
@@ -69,9 +85,14 @@ export const openPaper = async (target: PaperTarget, t: TFunction): Promise<void
     if (isAuthenticationRequiredError(error)) {
       win.close()
     } else if (doi) {
-      // a page of another site must not reach back into this one
+      // A link clicked in the new tab's own document leaves with no Referer and cannot reach
+      // back into this page; setting the tab's location from here would send this page as referrer.
       win.opener = null
-      win.location.href = doiUrl(doi)
+      const link = win.document.createElement('a')
+      link.rel = 'noreferrer noopener'
+      link.href = doiUrl(doi)
+      win.document.body.appendChild(link)
+      link.click()
     } else {
       win.close()
       toast.error(t('citationGraph.paperLink.nothing'))

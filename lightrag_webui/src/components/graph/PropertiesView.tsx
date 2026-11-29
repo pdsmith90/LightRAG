@@ -227,7 +227,7 @@ const SourceRow = ({ value, onClick }: { value: string; onClick?: () => void }) 
                 ) : entry?.label ? (
                   <>
                     {sourceHead(entry)}
-                    {entry.doi && (
+                    {(entry.doi || zoteroKeyOfPath(path)) && (
                       <>
                         {sourceHead(entry) && ' · '}
                         <PaperLink
@@ -235,7 +235,7 @@ const SourceRow = ({ value, onClick }: { value: string; onClick?: () => void }) 
                           keys={[zoteroKeyOfPath(path)].filter((k): k is string => !!k)}
                           className="text-primary break-all"
                         >
-                          {entry.doi}
+                          {entry.doi || t('graphPanel.propertiesView.sources.pdf')}
                         </PaperLink>
                       </>
                     )}
@@ -267,7 +267,14 @@ const DoiRow = ({ name, value }: { name: string; value: string }) => {
 
 const PropertyRow = (props: Parameters<typeof TextPropertyRow>[0]) => {
   if (props.name === 'file_path' && typeof props.value === 'string') {
-    return <SourceRow value={props.value} onClick={props.onClick} />
+    // keyed by the selected element, so a list opened on one node is closed on the next
+    return (
+      <SourceRow
+        key={props.nodeId ?? props.edgeId ?? props.dynamicId}
+        value={props.value}
+        onClick={props.onClick}
+      />
+    )
   }
   if (props.name === 'doi' && typeof props.value === 'string' && props.value.trim()) {
     return <DoiRow name={props.name} value={props.value.trim()} />
