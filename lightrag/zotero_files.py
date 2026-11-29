@@ -39,7 +39,7 @@ STORAGE_ENV = "ZOTERO_STORAGE"
 HOLD_ENV = "ZOTERO_HOLD_DIR"
 RELEASE_FIRST_ENV = "ZOTERO_RELEASE_FIRST_FILE"
 
-_KEY_RE = re.compile(r"^[A-Z0-9]{8}$")
+_KEY_RE = re.compile(r"[A-Z0-9]{8}")
 _PREFIX_RE = re.compile(r"^(zot:|doi:|https?://(dx\.)?doi\.org/)\s*", re.IGNORECASE)
 # Explicit keys and resolved keys are capped so one request cannot fan out.
 MAX_KEYS = 50
@@ -93,7 +93,7 @@ def _by_doi(meta: dict) -> dict[str, list[str]]:
     if _doi_index is None or _doi_index[0] is not meta:
         index: dict[str, list[str]] = {}
         for key, entry in meta.items():
-            if not (isinstance(entry, dict) and _KEY_RE.match(key)):
+            if not (isinstance(entry, dict) and _KEY_RE.fullmatch(key)):
                 continue
             doi = _strip(str(entry.get("doi") or "")).lower()
             if doi:
@@ -113,11 +113,11 @@ def resolve_keys(paper: str, keys: list[str]) -> list[str]:
             out.append(key)
 
     for key in keys or []:
-        if _KEY_RE.match(key or ""):
+        if _KEY_RE.fullmatch(key or ""):
             add(key)
     meta = zotero_citations._load()
     ident = _strip(paper)
-    if _KEY_RE.match(ident):
+    if _KEY_RE.fullmatch(ident):
         add(ident)
         for key, entry in meta.items():
             if isinstance(entry, dict) and entry.get("item_key") == ident:
@@ -136,7 +136,7 @@ def pdf_path(key: str) -> Path | None:
     symlink out) does not count.
     """
     root = storage_dir()
-    if root is None or not _KEY_RE.match(key or ""):
+    if root is None or not _KEY_RE.fullmatch(key or ""):
         return None
     try:
         real_root = root.resolve()
@@ -160,7 +160,11 @@ def pdf_path(key: str) -> Path | None:
             real = c.resolve()
         except OSError:
             continue
-        if real.is_file() and real.is_relative_to(real_root):
+        if (
+            real.suffix.lower() == ".pdf"
+            and real.is_file()
+            and real.is_relative_to(real_root)
+        ):
             return real
     return None
 
@@ -183,36 +187,48 @@ def pick_pdf(keys: list[str], kb: set[str]) -> tuple[str, Path] | None:
 
 
 def held_keys(keys: list[str]) -> list[str]:
-    """The keys with a ``<KEY>__*`` file in the hold directory."""
+    """The keys with a ``<KEY>__*.md`` file in the hold directory (the process
+    that releases them takes only ``*.md``)."""
     folder = hold_dir()
     if folder is None or not keys:
         return []
     try:
         with os.scandir(folder) as it:
-            present = {e.name.split("__", 1)[0] for e in it if "__" in e.name}
+            present = {
+                e.name.split("__", 1)[0]
+                for e in it
+                if "__" in e.name and e.name.endswith(".md")
+            }
     except OSError:
         return []
     return [k for k in keys if k in present]
 
 
-def _listed(text: str) -> set[str]:
-    return {
-        s for line in text.splitlines() if (s := line.strip()) and not s.startswith("#")
+def _read_listed(f) -> tuple[str, set[str]]:
+    """The text of an open release-first file and the keys it lists: blank and
+    ``#`` lines and anything that is not a key are skipped."""
+    text = f.read()
+    return text, {
+        s for line in text.splitlines() if (s := line.strip()) and _KEY_RE.fullmatch(s)
     }
 
 
+def _open_release_first(path: Path, mode: str):
+    # Undecodable bytes (a comment in another encoding) become U+FFFD, in a
+    # line that is not a key anyway, instead of failing the request.
+    return open(path, mode, encoding="utf-8", errors="replace")
+
+
 def queued_keys() -> set[str]:
-    """The keys listed in the release-first file (blank and ``#`` lines skipped)."""
+    """The keys listed in the release-first file."""
     path = release_first_file()
     if path is None:
         return set()
     try:
-        text = path.read_text(encoding="utf-8")
+        with _open_release_first(path, "r") as f:
+            return _read_listed(f)[1]
     except OSError:
         return set()
-    return {
-        s for line in text.splitlines() if (s := line.strip()) and not s.startswith("#")
-    }
 
 
 def queue_keys(keys: list[str]) -> tuple[list[str], list[str]]:
@@ -224,12 +240,11 @@ def queue_keys(keys: list[str]) -> tuple[list[str], list[str]]:
         raise OSError("no release-first file configured")
     appended: list[str] = []
     already: list[str] = []
-    with open(path, "a+", encoding="utf-8") as f:
+    with _open_release_first(path, "a+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         try:
             f.seek(0)
-            text = f.read()
-            listed = _listed(text)
+            text, listed = _read_listed(f)
             for key in keys:
                 if key in listed or key in appended:
                     already.append(key)

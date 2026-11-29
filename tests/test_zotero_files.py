@@ -54,7 +54,8 @@ class _DB:
 class _Rag:
     """A document-status storage that lists the given non-processed documents."""
 
-    def __init__(self, rows=()):
+    def __init__(self, rows=(), workspace=""):
+        self.workspace = workspace
         self.doc_status = type("S", (), {"db": _DB(list(rows)), "workspace": "ws"})()
 
 
@@ -210,6 +211,22 @@ def test_a_symlink_leaving_the_storage_directory_is_rejected(storage, library):
     assert zf.pdf_path("AAAA0001") == inside.resolve()
 
 
+def test_a_key_with_a_trailing_newline_is_not_a_key(storage):
+    _pdf(storage, "AAAA0001", "a.pdf")
+    assert zf.pdf_path("AAAA0001\n") is None
+    assert zf.resolve_keys("", ["AAAA0001\n"]) == []
+    assert zf.resolve_keys("", ["AAAA0001"]) == ["AAAA0001"]
+
+
+def test_a_pdf_name_that_resolves_to_another_file_type_is_not_served(storage):
+    (storage / "AAAA0001").mkdir()
+    (storage / "AAAA0001" / "notes.txt").write_text("not a pdf")
+    (storage / "AAAA0001" / "Okafor 2019.pdf").symlink_to(
+        storage / "AAAA0001" / "notes.txt"
+    )
+    assert zf.pdf_path("AAAA0001") is None
+
+
 def test_no_storage_means_no_pdf(library):
     assert zf.pdf_path("AAAA0001") is None
 
@@ -326,6 +343,23 @@ def test_held_keys_need_a_prefix_match_in_the_hold_directory(library, monkeypatc
     assert zf.held_keys(["AAAA0001"]) == []
 
 
+def test_only_markdown_files_of_the_hold_directory_count_as_held(library, monkeypatch):
+    hold = library / "hold"
+    hold.mkdir()
+    monkeypatch.setenv(zf.HOLD_ENV, str(hold))
+    (hold / "AAAA0001__mascon.md.tmp").write_text("x")
+    (hold / "AAAA0002__notes.txt").write_text("x")
+    (hold / "BBBB0003__ok.md").write_text("x")
+    assert zf.held_keys(["AAAA0001", "AAAA0002", "BBBB0003"]) == ["BBBB0003"]
+
+
+def test_a_release_file_with_undecodable_bytes_still_lists_and_takes_keys(release):
+    release.write_bytes(b"# caf\xe9 first wave\nAAAA0001\nnot a key\n")
+    assert zf.queued_keys() == {"AAAA0001"}
+    assert zf.queue_keys(["AAAA0001", "BBBB0003"]) == (["BBBB0003"], ["AAAA0001"])
+    assert zf.queued_keys() == {"AAAA0001", "BBBB0003"}
+
+
 # -- GET /graph/papers/kb_status and POST /graph/papers/ingest_next ----------
 
 
@@ -395,6 +429,20 @@ def test_state_in_kb_beats_everything(desk, monkeypatch):
     zf.queue_keys(["AAAA0001"])
     rag = _Rag([{"file_path": "AAAA0002__m.md", "status": "pending"}])
     assert _state(rag)["state"] == "in_kb"
+
+
+def test_state_with_a_latin1_release_file_is_still_answered(desk):
+    (desk / "hold" / "AAAA0001__m.md").write_text("x")
+    (desk / "release_first.txt").write_bytes(b"# caf\xe9\nAAAA0001\n")
+    assert _state()["state"] == "queued"
+
+
+def test_state_ingesting_from_the_workspace_subdirectory_of_the_input_directory(desk):
+    (desk / "inputs" / "ws").mkdir()
+    (desk / "inputs" / "ws" / "AAAA0002__m.md").write_text("x")
+    assert _state()["state"] == "no_pdf"
+    assert _state(_Rag(workspace="ws"))["state"] == "ingesting"
+    assert _state(_Rag(workspace="other"))["state"] == "no_pdf"
 
 
 def test_state_survives_an_unreadable_document_status(desk):
