@@ -31,6 +31,34 @@ import build_corpus as bc
 
 SENTINEL = "KILL0ME1"  # contains 0 and 1, which real Zotero keys never do
 
+# A pool test once hung for 25 minutes on the Python 3.11 CI runner (the test after
+# test_two_killed_workers_in_one_death_are_both_recorded, most likely test_pool_restarts_are_capped,
+# which kills every worker again and again); the re-run passed in 2.5 minutes. Each test here takes
+# seconds, so one that runs HANG_S is hung: faulthandler then prints every thread's stack and ends
+# the process, and the run fails at once with that trace instead of idling to the job's time limit.
+HANG_S = 180
+
+# Run as a script (the bundle layout has no pytest), the loop at the bottom arms the same timer.
+try:
+    import pytest
+except ImportError:
+    pytest = None
+
+if pytest is not None:
+
+    @pytest.fixture(autouse=True)
+    def _fail_fast_if_hung(capsys):
+        # fd 2 is pytest's capture file while a test runs, and an exit loses that file's contents: write the
+        # stacks to a copy of the real stderr, taken while capturing is suspended
+        with capsys.disabled():
+            err = os.dup(2)
+        faulthandler.dump_traceback_later(HANG_S, exit=True, file=err)
+        try:
+            yield
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+            os.close(err)
+
 
 @contextlib.contextmanager
 def patched(obj, name, value):
@@ -1004,6 +1032,8 @@ def test_every_page_dense_and_the_limit_switched_off():
 if __name__ == "__main__":
     names = [n for n in dir() if n.startswith("test_")]
     for n in names:
+        faulthandler.dump_traceback_later(HANG_S, exit=True)
         globals()[n]()
+        faulthandler.cancel_dump_traceback_later()
         print("ok", n)
     print(f"{len(names)} passed")
