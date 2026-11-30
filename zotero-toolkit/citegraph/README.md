@@ -174,8 +174,9 @@ that firing skip.
   many hours at the S2 pace. Run the sweep in a loop outside the timer (the timer skips while it
   runs; set `CITEGRAPH_SWEEP_PROCESS_PATTERN` to match your loop) until it reports no paper due.
 - **Database.** A load writes a fresh `<schema>_next` (on the order of 100 MB for a library of ten thousand papers) and
-  swaps it in; the server keeps answering throughout. `<schema>_prev` stays until you drop it
-  (`drop_prev_<schema>.sql` in the build folder).
+  swaps it in; the server keeps answering throughout. `<schema>_prev` keeps the previous load's tables as the
+  rollback (the swap file's Undo line) until the next load's swap replaces it; nothing has to drop it.
+  `drop_prev_<schema>.sql` in the build folder removes it sooner.
 
 ## Known limits
 

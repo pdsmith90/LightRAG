@@ -139,4 +139,4 @@ echo "$(date +%T) swap: ${S}_next -> $S"
 pg -q -f "$O/swap_$S.sql" || die "swap failed and rolled back -- ${S}_next is still there, $S unchanged"
 echo "$(date +%T) LOADED: schema $S = $(pg -c "SELECT count(*) FROM pg_tables WHERE schemaname = '$S'") tables;" \
      "papers $(pg -c "SELECT count(*) FROM $S.papers"), cites $(pg -c "SELECT count(*) FROM $S.cites")." \
-     "${S}_prev: $(pg -c "SELECT count(*) FROM pg_namespace WHERE nspname = '${S}_prev'") (drop it with $DIR/drop_prev_$S.sql once the server reads the new one)"
+     "${S}_prev: $(pg -c "SELECT count(*) FROM pg_namespace WHERE nspname = '${S}_prev'") (the previous load, kept as the rollback; the next load replaces it, $DIR/drop_prev_$S.sql removes it sooner)"
