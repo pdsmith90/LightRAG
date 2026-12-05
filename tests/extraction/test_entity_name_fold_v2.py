@@ -75,6 +75,10 @@ DEFAULT_CASES = [
     # case, spacing and punctuation, as before
     ("Imaginary Filter", "imaginary-filter", True, "case and punctuation"),
     ("ZORP", "zorp", False, "4-5 character keys keep the case class"),
+    ("QuRK", "Qurk", False, "a capital inside a word: not the word"),
+    ("QuRK", "QURK", False, "... nor the all-capitals acronym"),
+    ("QuRKs", "QuRK", True, "an acronym plural keeps the inner capital"),
+    ("ZorbleQuRK", "Zorblequrk", True, "keys over five characters carry no class"),
     ("Model 2", "Model 3", False, "digits stay in the key"),
     # regular plural of the last word, every name shape
     ("Glorbon Models", "glorbon model", True, "-s on a spaced last word"),
@@ -215,6 +219,8 @@ def test_legacy_key_is_the_plain_fold():
     assert legacy_fold_key("Glorbon Models") == "glorbonmodels"
     assert legacy_fold_key("Glorbon Models") != legacy_fold_key("Glorbon Model")
     assert legacy_fold_key("ZORP") == "zorp|U" and legacy_fold_key("Zorp") == "zorp|m"
+    # the legacy key has two case classes: a capital inside a word did not count
+    assert legacy_fold_key("ZoRP") == "zorp|m" and fold_key("ZoRP") == "zorp|i"
     assert legacy_fold_key("Co") is None
     # the plain fold ignores symbols
     assert legacy_fold_key("q_7 = 2 - j*sqrt(3)") == legacy_fold_key(

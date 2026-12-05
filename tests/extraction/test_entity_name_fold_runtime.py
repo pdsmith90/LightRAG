@@ -292,6 +292,60 @@ def test_the_legacy_fallback_reaches_relation_endpoints_in_the_rebuild():
     assert e[("ZORBLES", "Quux Basin")][0]["src_id"] == "ZORBLES"
 
 
+def test_a_capital_inside_a_word_never_falls_back_to_the_plain_word():
+    # an experiment "QuRK" and a planet "Qurk": the legacy key joined them
+    assert legacy_fold_key("QuRK") == legacy_fold_key("Qurk")
+    load_fold_map([("Qurk", "location", 40), ("QURK", "method", 9)])
+    assert canonical_name("QuRK") == "QuRK"
+    assert fold_mod._MAP[fold_key("QuRK")] == "QuRK"
+    assert canonical_name("Qurk") == "Qurk" and canonical_name("QURK") == "QURK"
+    assert canonical_name("QuRk") == "QuRK"  # its own spellings meet it
+    n, _e = alias_chunk_result({"QuRK": [{"entity_name": "QuRK"}]}, {})
+    assert set(n) == {"QuRK"}  # the rebuild files it under no plain node
+
+
+def test_a_plain_spelling_never_falls_back_to_an_inner_capital_node():
+    load_fold_map([("QuRK", "method", 7)])
+    assert canonical_name("qurk", register=False) == "qurk"
+    assert canonical_name("Qurk") == "Qurk"
+    assert canonical_name("QuRK") == "QuRK"
+
+
+@pytest.mark.parametrize("first", ["QuRK", "Qurk"])
+def test_one_chunk_keeps_both_whichever_comes_first(first):
+    load_fold_map([("Zorp Gadget", "device", 1)])  # armed; neither name known
+    second = "Qurk" if first == "QuRK" else "QuRK"
+    nodes = {
+        first: [{"entity_name": first, "entity_type": "concept"}],
+        second: [{"entity_name": second, "entity_type": "concept"}],
+    }
+    edges = {(first, second): [{"src_id": first, "tgt_id": second}]}
+    n, e = fold_chunk_result(nodes, edges)
+    assert set(n) == {"QuRK", "Qurk"}
+    assert set(e) == {(first, second)}  # no self-loop to drop
+
+
+def test_a_plural_folded_over_five_characters_keeps_the_class_apart():
+    # "eZorbs" and "Ezorbs" share the classless legacy key "ezorbs"; their keys
+    # are the singulars' "ezorb|i" and "ezorb|m"
+    assert legacy_fold_key("eZorbs") == legacy_fold_key("Ezorbs") == "ezorbs"
+    load_fold_map([("Ezorbs", "concept", 40)])
+    assert canonical_name("eZorbs") == "eZorbs"
+    assert canonical_name("eZorb") == "eZorbs"
+    assert canonical_name("ezorb") == "Ezorbs"
+
+
+def test_an_inner_capital_spelling_falls_back_to_an_inner_capital_canonical():
+    load_fold_map([("QuRKs", "method", 7)])
+    # "QuRKs" is the plural of "QuRK", "QuRKS" is not plural-folded: they share
+    # only the legacy key
+    assert fold_key("QuRKS") != fold_key("QuRKs")
+    assert legacy_fold_key("QuRKS") == legacy_fold_key("QuRKs")
+    assert canonical_name("QuRKS", register=False) == "QuRKs"
+    fold_mod._LEGACY[legacy_fold_key("QuRKS")] = "Qurks"  # a plain canonical
+    assert canonical_name("QuRKS", register=False) == "QuRKS"
+
+
 @pytest.mark.parametrize("caps_degree, expected", [(5, "Zorble"), (50, "ZORBLES")])
 def test_the_legacy_canonical_is_that_of_the_best_ranked_member(caps_degree, expected):
     # "ZORBLES" and "zorbles" share a legacy key but not a key; the

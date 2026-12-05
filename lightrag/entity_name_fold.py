@@ -15,8 +15,8 @@ The key (``fold_key``):
 
 - NFKC + casefold + the letters and digits of every script
   (``entity_name_guard.fold``). Keys under four characters never fold
-  ("CO"/"Co"); keys of four or five characters carry an all-capitals/mixed case
-  class, so a short acronym and a word stay apart ("TIDE"/"tide").
+  ("CO"/"Co"); 4-5 character keys carry a case class (all capitals, a capital
+  inside a word, or neither): "TIDE"/"tide" and "QuRK"/"Qurk"/"QURK" stay apart.
 - The LAST word is singularised first ("Glorbon Models" = "glorbon
   model"): regular -s/-es/-ies plurals, acronym plurals ("DEMs" -> "DEM"), a
   "(s)" suffix, Latin/Greek and English irregulars, and -ics only after another
@@ -66,10 +66,10 @@ whose variant has no key, are skipped (the map already covers them).
 Names the apparatus guard (``entity_name_guard``) would drop never become the
 canonical spelling.
 
-Legacy fallback. Spellings the earlier key folded together (an all-capitals
-plural next to its Titlecase form) may now get different keys; the map also
-keeps each legacy key's canonical, consulted for a name that is not symbolic
-when its own key misses the aliases and the map. Symbolic names never use it.
+Legacy fallback. Spellings the earlier key folded together ("ZORBLES" and
+"Zorbles", "QuRK" and "Qurk") may now get different keys; the map keeps each
+legacy key's canonical for a non-symbolic name whose own key misses the aliases
+and the map, unless only one of the two keys has the inner-capital class.
 
 The map is built from the graph once the storages are up (the PostgreSQL graph
 storages only: Apache AGE or the plain-table one) and is armed when complete; until then names pass unchanged, so
@@ -115,18 +115,33 @@ _LISTS_SOURCE = "defaults"
 _STATE: dict = {"state": "off"}
 
 
+_LETTER_RUN = re.compile(r"[^\W\d_]+")
+
+
 def _case_class(name: str) -> str:
+    """'U' when every cased letter is a capital; 'i' when a capital follows a
+    small letter inside a word ("QuRK", "LaTeX"), a spelling chosen letter by
+    letter, so it meets neither the word ("Qurk") nor the all-capitals acronym
+    ("QURK"), either of which may name something else; 'm' otherwise."""
     cased = [c for c in name if c.isupper() or c.islower()]
-    return "U" if cased and all(c.isupper() for c in cased) else "m"
+    if cased and all(c.isupper() for c in cased):
+        return "U"
+    for run in _LETTER_RUN.findall(name):
+        if any(a.islower() and b.isupper() for a, b in zip(run, run[1:])):
+            return "i"
+    return "m"
 
 
 def legacy_fold_key(name: str) -> str | None:
     """The key before the plural and symbol rules (case, spacing and punctuation
-    only)."""
+    only), with the two case classes of that key: a capital inside a word did not
+    count."""
     f = fold(name)
     if len(f) < MIN_KEY:
         return None
-    return f"{f}|{_case_class(name)}" if len(f) <= SHORT_KEY else f
+    if len(f) > SHORT_KEY:
+        return f
+    return f"{f}|{'U' if _case_class(name) == 'U' else 'm'}"
 
 
 # ------------------------------------------------------------------ symbol class
@@ -763,17 +778,27 @@ def load_aliases(path_or_rows) -> int:
 
 def _legacy_canonical(name: str) -> str | None:
     """The canonical the graph uses for ``name``'s legacy key (None for a
-    symbolic name or a key the graph does not hold)."""
+    symbolic name or a key the graph does not hold, and when only one of the two
+    keys has the inner-capital class: "QuRK" and "Qurk" never fall back to each
+    other, whichever reached the map first)."""
     if not _LEGACY or is_symbolic(name):
         return None
     lk = legacy_fold_key(name)
-    return _LEGACY.get(lk) if lk is not None else None
+    canon = _LEGACY.get(lk) if lk is not None else None
+    if canon is not None and _inner(fold_key(name)) != _inner(fold_key(canon)):
+        return None
+    return canon
+
+
+def _inner(key: str | None) -> bool:
+    return key is not None and key.endswith("|i")
 
 
 def canonical_name(name: str, register: bool = True) -> str:
     """The spelling the graph uses for ``name``'s key: the alias table first (its
     canonical as the map spells that canonical's key), then the map, then, for a
-    name that is not symbolic, the canonical of its legacy key. With
+    name that is not symbolic, the canonical of its legacy key (``_legacy_canonical``
+    says when there is none). With
     ``register``, a key new to the map takes the result: the legacy canonical
     when there is one, else ``name`` itself."""
     if not _ARMED:
